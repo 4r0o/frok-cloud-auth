@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROK Studio - لوحة إدارة التراخيص السحابية</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #090a0f;
+  --panel: #11141c;
+  --card: #161922;
+  --card-hover: #1c202c;
+  --line: rgba(255, 255, 255, 0.08);
+  --cyan: #25f4ee;
+  --red: #fe2c55;
+  --green: #10b981;
+  --gold: #f59e0b;
+  --text: #f8fafc;
+  --muted: #8b96a5;
+  --radius: 12px;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Cairo', sans-serif;
+  min-height: 100vh;
+  padding: 24px 20px;
+}
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+/* Header */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-logo {
+  width: 44px;
+  height: 44px;
+  background: linear-gradient(135deg, var(--red), var(--cyan));
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 20px;
+  color: #fff;
+  box-shadow: 0 0 20px rgba(37, 244, 238, 0.3);
+}
+.brand-title {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+.brand-sub {
+  font-size: 11px;
+  color: var(--cyan);
+  font-weight: 700;
+}
+.btn-logout {
+  background: rgba(254, 44, 85, 0.12);
+  color: var(--red);
+  border: 1px solid rgba(254, 44, 85, 0.3);
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-logout:hover {
+  background: var(--red);
+  color: #fff;
+}
+/* Stats Grid */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.stat-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 18px 20px;
+  border-radius: var(--radius);
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+}
+.stat-total::before { background: #3b82f6; }
+.stat-active::before { background: var(--green); }
+.stat-ready::before { background: var(--cyan); }
+.stat-banned::before { background: var(--red); }
+.stat-lbl {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.stat-val {
+  font-size: 28px;
+  font-weight: 900;
+}
+/* Generator Section */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 24px;
+  margin-bottom: 24px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.card-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.field input, .field select {
+  width: 100%;
+  background: #090b10;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: 0.2s;
+}
+.field input:focus, .field select:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 10px rgba(37, 244, 238, 0.2);
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--cyan), #10b981);
+  color: #05070a;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-primary:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+.generated-box {
+  background: #090b10;
+  border: 1px dashed var(--cyan);
+  padding: 14px;
+  border-radius: 8px;
+  margin-top: 14px;
+  display: none;
+}
+.generated-keys-list {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--cyan);
+  white-space: pre-wrap;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+.btn-copy-all {
+  background: rgba(37, 244, 238, 0.12);
+  color: var(--cyan);
+  border: 1px solid rgba(37, 244, 238, 0.3);
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+/* Table */
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: right;
+}
+th {
+  background: #0d0f15;
+  color: var(--muted);
+  font-weight: 800;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+td {
+  padding: 14px;
+  border-bottom: 1px solid var(--line);
+}
+tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
+.key-code {
+  font-family: var(--mono);
+  font-weight: 800;
+  color: var(--cyan);
+}
+.badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.badge-ready { background: rgba(37, 244, 238, 0.12); color: var(--cyan); }
+.badge-active { background: rgba(16, 185, 129, 0.12); color: var(--green); }
+.badge-expired { background: rgba(245, 158, 11, 0.12); color: var(--gold); }
+.badge-banned { background: rgba(254, 44, 85, 0.12); color: var(--red); }
+.btn-action {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: 4px;
+  transition: 0.2s;
+}
+.btn-action:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+}
+.btn-action-del:hover {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+}
+/* Login Modal */
+.login-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 5, 8, 0.95);
+  backdrop-filter: blur(15px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.login-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 30px;
+  border-radius: var(--radius);
+  width: 100%;
+  max-width: 380px;
+  text-align: center;
+}
+.login-title {
+  font-size: 20px;
+  font-weight: 900;
+  margin-bottom: 6px;
+}
+.login-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 20px;
+}
+.login-err {
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 10px;
+  display: none;
+}
+</style>
+</head>
+<body>
+
+<!-- Login Modal -->
+<div class="login-modal" id="loginModal">
+  <div class="login-card">
+    <div class="brand-logo" style="margin:0 auto 14px;">F</div>
+    <div class="login-title">FROK CLOUD DASHBOARD</div>
+    <div class="login-sub">أدخل كلمة مرور المسؤول للوصول إلى لوحة التحكم</div>
+    <div class="field" style="margin-bottom:16px;">
+      <input type="password" id="adminPassInput" placeholder="كلمة مرور المسؤول..." autocomplete="current-password">
+    </div>
+    <button class="btn-primary" style="width:100%;" id="btnAdminLogin" onclick="adminLogin()">تسجيل الدخول</button>
+    <div class="login-err" id="loginErr"></div>
+  </div>
+</div>
+
+<!-- Main Dashboard Container -->
+<div class="container" id="mainContainer" style="display:none;">
+
+  <div class="header">
+    <div class="brand-wrap">
+      <div class="brand-logo">F</div>
+      <div>
+        <div class="brand-title">FROK STUDIO PRO</div>
+        <div class="brand-sub">نظام إدارة التراخيص والعملاء السحابي (Cloud Licensing)</div>
+      </div>
+    </div>
+    <button class="btn-logout" onclick="adminLogout()">تسجيل الخروج</button>
+  </div>
+
+  <!-- Stats Grid -->
+  <div class="stats-grid">
+    <div class="stat-card stat-total">
+      <div class="stat-lbl">إجمالي التراخيص</div>
+      <div class="stat-val" id="statTotal">0</div>
+    </div>
+    <div class="stat-card stat-active">
+      <div class="stat-lbl">التراخيص النشطة</div>
+      <div class="stat-val" id="statActive" style="color:var(--green);">0</div>
+    </div>
+    <div class="stat-card stat-ready">
+      <div class="stat-lbl">أكواد غير مستخدمة (جاهزة للبيع)</div>
+      <div class="stat-val" id="statReady" style="color:var(--cyan);">0</div>
+    </div>
+    <div class="stat-card stat-banned">
+      <div class="stat-lbl">المعطلة / المحظورة</div>
+      <div class="stat-val" id="statBanned" style="color:var(--red);">0</div>
+    </div>
+  </div>
+
+  <!-- Key Generator Card -->
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">توليد أكواد تراخيص جديدة</div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>مدة الاشتراك</label>
+        <select id="genDays">
+          <option value="7">أسبوع واحد (7 أيام)</option>
+          <option value="30" selected>شهر واحد (30 يوماً)</option>
+          <option value="90">3 أشهر (90 يوماً)</option>
+          <option value="365">سنة كاملة (365 يوماً)</option>
+          <option value="9999">مدى الحياة (Lifetime)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>عدد الأكواد المطلوبة</label>
+        <select id="genCount">
+          <option value="1" selected>كود واحد (1)</option>
+          <option value="5">5 أكواد</option>
+          <option value="10">10 أكواد</option>
+          <option value="20">20 كود</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>ملاحظة / اسم العميل (اختياري)</label>
+        <input type="text" id="genNotes" placeholder="مثال: @user_tiktok">
+      </div>
+    </div>
+    <button class="btn-primary" onclick="generateKeys()">توليد الأكواد الآن</button>
+
+    <div class="generated-box" id="generatedBox">
+      <div style="font-size:12px; font-weight:800; color:#fff; margin-bottom:8px;">تم إنشاء الأكواد بنجاح (جاهزة للإرسال للعميل):</div>
+      <div class="generated-keys-list" id="generatedList"></div>
+      <button class="btn-copy-all" onclick="copyGenerated()">نسخ رسالة التسليم للعميل</button>
+    </div>
+  </div>
+
+  <!-- Keys Table -->
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">قائمة التراخيص الصادرة</div>
+      <input type="text" id="searchKeys" oninput="filterTable()" placeholder="بحث عن كود أو عميل..." style="background:#090b10; border:1px solid var(--line); padding:6px 14px; border-radius:6px; color:#fff; font-size:12px; width:220px;">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>كود الترخيص</th>
+            <th>الحالة</th>
+            <th>المدة</th>
+            <th>العميل / ملاحظات</th>
+            <th>الجهاز المقترن (HWID)</th>
+            <th>تاريخ الإنشاء</th>
+            <th>تاريخ الانتهاء</th>
+            <th>إجراءات</th>
+          </tr>
+        </thead>
+        <tbody id="keysTableBody">
+          <tr><td colspan="8" style="text-align:center; color:var(--muted); padding:30px;">جاري تحميل البيانات...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let adminToken = localStorage.getItem("frok_admin_token") || "";
+let allKeys = [];
+
+async function api(path, opts = {}) {
+  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  if (adminToken) headers["X-Admin-Token"] = adminToken;
+  const res = await fetch(path, { ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || res.statusText);
+  return data;
+}
+
+async function adminLogin() {
+  const pass = document.getElementById("adminPassInput").value.trim();
+  const err = document.getElementById("loginErr");
+  err.style.display = "none";
+  if (!pass) return;
+
+  try {
+    const res = await api("/api/admin/login", {
+      method: "POST",
+      body: JSON.stringify({ password: pass })
+    });
+    adminToken = res.token;
+    localStorage.setItem("frok_admin_token", adminToken);
+    showDashboard();
+  } catch (e) {
+    err.textContent = e.message || "كلمة المرور غير صحيحة";
+    err.style.display = "block";
+  }
+}
+
+function adminLogout() {
+  localStorage.removeItem("frok_admin_token");
+  adminToken = "";
+  document.getElementById("loginModal").style.display = "flex";
+  document.getElementById("mainContainer").style.display = "none";
+}
+
+async function showDashboard() {
+  document.getElementById("loginModal").style.display = "none";
+  document.getElementById("mainContainer").style.display = "block";
+  await loadStats();
+  await loadKeys();
+}
+
+async function loadStats() {
+  try {
+    const res = await api("/api/admin/stats");
+    document.getElementById("statTotal").textContent = res.stats.total;
+    document.getElementById("statActive").textContent = res.stats.active;
+    document.getElementById("statReady").textContent = res.stats.ready;
+    document.getElementById("statBanned").textContent = res.stats.banned;
+  } catch (e) {}
+}
+
+async function loadKeys() {
+  try {
+    const res = await api("/api/admin/keys");
+    allKeys = res.keys || [];
+    renderKeysTable(allKeys);
+  } catch (e) {
+    if (e.message.includes("401") || e.message.includes("غير مصرح")) {
+      adminLogout();
+    }
+  }
+}
+
+function renderKeysTable(keys) {
+  const tbody = document.getElementById("keysTableBody");
+  if (!keys.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:30px;">لا توجد أكواد بعد. قم بتوليد كود من الأعلى.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = keys.map(k => {
+    let badgeClass = "badge-ready";
+    if (k.status === "active") badgeClass = "badge-active";
+    else if (k.status === "expired") badgeClass = "badge-expired";
+    else if (k.status === "banned") badgeClass = "badge-banned";
+
+    const daysTxt = k.days >= 9999 ? "مدى الحياة" : `${k.days} يوم`;
+    const hwidTxt = k.hwid ? `<span style="font-family:var(--mono); color:#8b96a5;" title="${k.hwid}">${k.hwid.substring(0, 10)}...</span>` : '<span style="color:var(--muted);">غير مقترن</span>';
+    const expTxt = k.expires_at ? k.expires_at.split("T")[0] : "-";
+    const createdTxt = k.created_at ? k.created_at.split("T")[0] : "-";
+
+    const toggleTxt = k.is_active ? "حظر / تعطيل" : "تفعيل الترخيص";
+    const toggleColor = k.is_active ? "color:var(--red);" : "color:var(--green);";
+
+    return `
+      <tr>
+        <td class="key-code">${k.key_code}</td>
+        <td><span class="badge ${badgeClass}">${k.status_label}</span></td>
+        <td>${daysTxt}</td>
+        <td>${k.notes || "-"}</td>
+        <td>${hwidTxt}</td>
+        <td>${createdTxt}</td>
+        <td>${expTxt}</td>
+        <td>
+          <button class="btn-action" style="${toggleColor}" onclick="toggleKey(${k.id}, ${k.is_active ? 0 : 1})">${toggleTxt}</button>
+          <button class="btn-action" onclick="resetHwid(${k.id})" title="فك قفل الجهاز ليتمكن من تفعيله على كمبيوتر آخر">فك الجهاز</button>
+          <button class="btn-action btn-action-del" onclick="deleteKey(${k.id})">حذف</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function filterTable() {
+  const q = document.getElementById("searchKeys").value.toLowerCase().trim();
+  if (!q) {
+    renderKeysTable(allKeys);
+    return;
+  }
+  const filtered = allKeys.filter(k => 
+    k.key_code.toLowerCase().includes(q) || 
+    (k.notes && k.notes.toLowerCase().includes(q)) ||
+    (k.hwid && k.hwid.toLowerCase().includes(q))
+  );
+  renderKeysTable(filtered);
+}
+
+async function generateKeys() {
+  const days = parseInt(document.getElementById("genDays").value);
+  const count = parseInt(document.getElementById("genCount").value);
+  const notes = document.getElementById("genNotes").value.trim();
+
+  try {
+    const res = await api("/api/admin/keys/generate", {
+      method: "POST",
+      body: JSON.stringify({ days, count, notes })
+    });
+    
+    const box = document.getElementById("generatedBox");
+    const list = document.getElementById("generatedList");
+    list.textContent = res.keys.join("\n");
+    box.style.display = "block";
+
+    await loadStats();
+    await loadKeys();
+  } catch (e) {
+    alert("خطأ أثناء توليد الأكواد: " + e.message);
+  }
+}
+
+function copyGenerated() {
+  const keys = document.getElementById("generatedList").textContent;
+  const msg = `مرحباً بك في FROK Studio!\nكود تفعيل اشتراكك الخاص:\n${keys}\n\nضع الكود في البرنامج وسيفتح معك مباشرة.`;
+  navigator.clipboard.writeText(msg);
+  alert("تم نسخ رسالة التسليم بنجاح!");
+}
+
+async function toggleKey(id, newActive) {
+  try {
+    await api("/api/admin/keys/toggle", {
+      method: "POST",
+      body: JSON.stringify({ id, active: Boolean(newActive) })
+    });
+    await loadStats();
+    await loadKeys();
+  } catch (e) {
+    alert("خطأ: " + e.message);
+  }
+}
+
+async function resetHwid(id) {
+  if (!confirm("هل تريد فك قفل الجهاز لهذا الكود؟ سيتمكن العميل من تفعيله على جهاز جديد.")) return;
+  try {
+    await api("/api/admin/keys/reset-hwid", {
+      method: "POST",
+      body: JSON.stringify({ id })
+    });
+    alert("تم فك قفل الجهاز بنجاح!");
+    await loadKeys();
+  } catch (e) {
+    alert("خطأ: " + e.message);
+  }
+}
+
+async function deleteKey(id) {
+  if (!confirm("هل أنت متأكد من حذف هذا الكود نهائياً؟")) return;
+  try {
+    await api("/api/admin/keys/delete", {
+      method: "POST",
+      body: JSON.stringify({ id })
+    });
+    await loadStats();
+    await loadKeys();
+  } catch (e) {
+    alert("خطأ: " + e.message);
+  }
+}
+
+// Initial Check
+if (adminToken) {
+  showDashboard();
+} else {
+  document.getElementById("loginModal").style.display = "flex";
+}
+document.getElementById("adminPassInput").onkeydown = e => { if (e.key === "Enter") adminLogin(); };
+setInterval(() => { if (adminToken) { loadStats(); loadKeys(); } }, 10000);
+</script>
+</body>
+</html>
