@@ -1,5 +1,5 @@
 """
-FROK Studio Cloud Licensing Server
+FROK Studio Cloud Licensing & Auto-Update Server
 Built for Render.com free deployment.
 Provides a REST API for FROK Studio Desktop + Web Dashboard for Admin.
 """
@@ -7,7 +7,7 @@ import os
 import secrets
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header, Depends, Request
+from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -16,9 +16,8 @@ import database
 # Initialize Database on startup
 database.init_db()
 
-app = FastAPI(title="FROK Cloud Licensing System", version="2.0.0")
+app = FastAPI(title="FROK Cloud Licensing System", version="2.1.0")
 
-# Enable CORS so web dashboard & desktop app can connect seamlessly
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -52,6 +51,12 @@ class VerifyReq(BaseModel):
     key: str
     hwid: str
 
+class UpdateConfigReq(BaseModel):
+    version: str
+    download_url: str
+    release_notes: Optional[str] = ""
+    is_mandatory: Optional[bool] = False
+
 # Helper to verify Admin token
 def verify_admin(x_admin_token: Optional[str] = Header(None)):
     if not x_admin_token or x_admin_token not in ACTIVE_ADMIN_SESSIONS:
@@ -59,7 +64,7 @@ def verify_admin(x_admin_token: Optional[str] = Header(None)):
     return True
 
 # =========================================================
-# Public Licensing API (Called by FROK Studio Desktop App)
+# Public Licensing & Auto-Update API (Called by Desktop App)
 # =========================================================
 
 @app.post("/api/license/activate")
@@ -75,6 +80,19 @@ def api_verify_license(req: VerifyReq):
     if not ok:
         return JSONResponse(status_code=403, content={"ok": False, "error": msg})
     return {"ok": True, "message": msg, **data}
+
+@app.get("/api/app/version")
+def api_get_app_version():
+    """Public endpoint for FROK Studio Desktop to check for updates."""
+    info = database.get_latest_version()
+    return {
+        "ok": True,
+        "latest_version": info["version"],
+        "download_url": info["download_url"],
+        "release_notes": info["release_notes"],
+        "is_mandatory": bool(info["is_mandatory"]),
+        "updated_at": info["updated_at"]
+    }
 
 # =========================================================
 # Admin Panel API
@@ -118,6 +136,20 @@ def api_admin_reset_hwid(req: KeyActionReq, auth: bool = Depends(verify_admin)):
 def api_admin_delete_key(req: KeyActionReq, auth: bool = Depends(verify_admin)):
     database.delete_key(req.id)
     return {"ok": True, "message": "تم حذف الترخيص بنجاح"}
+
+@app.get("/api/admin/updates")
+def api_admin_get_updates(auth: bool = Depends(verify_admin)):
+    return {"ok": True, "update": database.get_latest_version()}
+
+@app.post("/api/admin/updates/set")
+def api_admin_set_updates(req: UpdateConfigReq, auth: bool = Depends(verify_admin)):
+    saved = database.set_latest_version(
+        version=req.version,
+        download_url=req.download_url,
+        release_notes=req.release_notes or "",
+        is_mandatory=bool(req.is_mandatory)
+    )
+    return {"ok": True, "message": "تم حفظ ونشر التحديث بنجاح!", "update": saved}
 
 # =========================================================
 # Admin Web Dashboard (HTML Interface)

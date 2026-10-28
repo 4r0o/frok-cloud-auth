@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FROK Studio - لوحة إدارة التراخيص السحابية</title>
+<title>FROK Studio - لوحة إدارة التراخيص والتحديثات السحابية</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -18,6 +18,7 @@
   --red: #fe2c55;
   --green: #10b981;
   --gold: #f59e0b;
+  --purple: #8b5cf6;
   --text: #f8fafc;
   --muted: #8b96a5;
   --radius: 12px;
@@ -35,7 +36,6 @@ body {
   max-width: 1200px;
   margin: 0 auto;
 }
-/* Header */
 .header {
   display: flex;
   align-items: center;
@@ -87,7 +87,6 @@ body {
   background: var(--red);
   color: #fff;
 }
-/* Stats Grid */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -124,7 +123,6 @@ body {
   font-size: 28px;
   font-weight: 900;
 }
-/* Generator Section */
 .card {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -158,7 +156,7 @@ body {
   color: var(--muted);
   margin-bottom: 6px;
 }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%;
   background: #090b10;
   border: 1px solid var(--line);
@@ -170,7 +168,7 @@ body {
   outline: none;
   transition: 0.2s;
 }
-.field input:focus, .field select:focus {
+.field input:focus, .field select:focus, .field textarea:focus {
   border-color: var(--cyan);
   box-shadow: 0 0 10px rgba(37, 244, 238, 0.2);
 }
@@ -186,6 +184,21 @@ body {
   transition: 0.2s;
 }
 .btn-primary:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+.btn-update {
+  background: linear-gradient(135deg, #8b5cf6, #3b82f6);
+  color: #fff;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-update:hover {
   opacity: 0.9;
   transform: translateY(-1px);
 }
@@ -215,7 +228,6 @@ body {
   font-size: 12px;
   cursor: pointer;
 }
-/* Table */
 .table-wrap {
   overflow-x: auto;
 }
@@ -276,7 +288,6 @@ tr:hover td {
   color: #fff;
   border-color: var(--red);
 }
-/* Login Modal */
 .login-modal {
   position: fixed;
   inset: 0;
@@ -318,7 +329,6 @@ tr:hover td {
 </head>
 <body>
 
-<!-- Login Modal -->
 <div class="login-modal" id="loginModal">
   <div class="login-card">
     <div class="brand-logo" style="margin:0 auto 14px;">F</div>
@@ -332,7 +342,6 @@ tr:hover td {
   </div>
 </div>
 
-<!-- Main Dashboard Container -->
 <div class="container" id="mainContainer" style="display:none;">
 
   <div class="header">
@@ -340,7 +349,7 @@ tr:hover td {
       <div class="brand-logo">F</div>
       <div>
         <div class="brand-title">FROK STUDIO PRO</div>
-        <div class="brand-sub">نظام إدارة التراخيص والعملاء السحابي (Cloud Licensing)</div>
+        <div class="brand-sub">نظام إدارة التراخيص والتحديثات السحابية (Cloud Licensing & Auto-Updates)</div>
       </div>
     </div>
     <button class="btn-logout" onclick="adminLogout()">تسجيل الخروج</button>
@@ -364,6 +373,36 @@ tr:hover td {
       <div class="stat-lbl">المعطلة / المحظورة</div>
       <div class="stat-val" id="statBanned" style="color:var(--red);">0</div>
     </div>
+  </div>
+
+  <!-- App Auto-Update Manager Card -->
+  <div class="card" style="border-color: rgba(139, 92, 246, 0.3);">
+    <div class="card-head">
+      <div>
+        <div class="card-title" style="color: #c4b5fd;">نظام التحديثات التلقائية للبرنامج (Auto-Updater)</div>
+        <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">عند نشر إصدار جديد هنا، سيظهر للمشتركين تلقائياً زر للتحديث داخل البرنامج</div>
+      </div>
+      <span class="badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd;" id="badgeCurrentVersion">النسخة: 2.1.0</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>رقم أحدث إصدار (Version)</label>
+        <input type="text" id="updVersion" placeholder="مثال: 2.2.0">
+      </div>
+      <div class="field" style="grid-column: span 2;">
+        <label>رابط تحميل ملف التثبيت المباشر (Setup.exe URL)</label>
+        <input type="url" id="updUrl" placeholder="رابط التحميل على GitHub Releases أو Google Drive أو MediaFire...">
+      </div>
+    </div>
+    <div class="field" style="margin-bottom: 14px;">
+      <label>ملاحظات التحديث للعملاء (ما الجديد؟)</label>
+      <input type="text" id="updNotes" placeholder="مثال: إضافة درع حماية متطور وتحسين سرعة المعالجة">
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:18px;">
+      <input type="checkbox" id="updMandatory" style="width:16px; height:16px; cursor:pointer;">
+      <label for="updMandatory" style="font-size:12.5px; font-weight:700; color:#fff; cursor:pointer;">تحديث إجباري (يمنع فتح النسخة القديمة حتى يتم التحديث)</label>
+    </div>
+    <button class="btn-update" onclick="saveUpdateConfig()">حفظ ونشر التحديث لجميع العملاء</button>
   </div>
 
   <!-- Key Generator Card -->
@@ -479,6 +518,7 @@ async function showDashboard() {
   document.getElementById("mainContainer").style.display = "block";
   await loadStats();
   await loadKeys();
+  await loadUpdateConfig();
 }
 
 async function loadStats() {
@@ -500,6 +540,39 @@ async function loadKeys() {
     if (e.message.includes("401") || e.message.includes("غير مصرح")) {
       adminLogout();
     }
+  }
+}
+
+async function loadUpdateConfig() {
+  try {
+    const res = await api("/api/admin/updates");
+    const u = res.update || {};
+    document.getElementById("updVersion").value = u.version || "2.1.0";
+    document.getElementById("updUrl").value = u.download_url || "";
+    document.getElementById("updNotes").value = u.release_notes || "";
+    document.getElementById("updMandatory").checked = Boolean(u.is_mandatory);
+    document.getElementById("badgeCurrentVersion").textContent = "النسخة الحالية: " + (u.version || "2.1.0");
+  } catch (e) {}
+}
+
+async function saveUpdateConfig() {
+  const version = document.getElementById("updVersion").value.trim();
+  const download_url = document.getElementById("updUrl").value.trim();
+  const release_notes = document.getElementById("updNotes").value.trim();
+  const is_mandatory = document.getElementById("updMandatory").checked;
+
+  if (!version) return alert("يرجى كتابة رقم الإصدار");
+  if (!download_url) return alert("يرجى وضع رابط تحميل ملف التثبيت");
+
+  try {
+    await api("/api/admin/updates/set", {
+      method: "POST",
+      body: JSON.stringify({ version, download_url, release_notes, is_mandatory })
+    });
+    document.getElementById("badgeCurrentVersion").textContent = "النسخة الحالية: " + version;
+    alert("تم حفظ ونشر التحديث بنجاح! سيظهر لجميع العملاء فور فتح البرنامج.");
+  } catch (e) {
+    alert("خطأ أثناء حفظ التحديث: " + e.message);
   }
 }
 

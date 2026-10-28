@@ -1,5 +1,5 @@
 """
-Database manager for FROK Cloud Licensing.
+Database manager for FROK Cloud Licensing & Auto-Updates.
 Supports SQLite out of the box with zero external DB dependencies.
 """
 import sqlite3
@@ -35,17 +35,28 @@ def init_db():
         )
     """)
     c.execute("""
-        CREATE TABLE IF NOT EXISTS admin_tokens (
-            token TEXT PRIMARY KEY,
-            created_at TEXT NOT NULL
+        CREATE TABLE IF NOT EXISTS app_updates (
+            id INTEGER PRIMARY KEY,
+            version TEXT NOT NULL,
+            download_url TEXT NOT NULL,
+            release_notes TEXT,
+            is_mandatory INTEGER DEFAULT 0,
+            updated_at TEXT NOT NULL
         )
     """)
+    # Set default version 2.1.0 if not exists
+    c.execute("SELECT COUNT(*) FROM app_updates")
+    if c.fetchone()[0] == 0:
+        c.execute("""
+            INSERT INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
+            VALUES (1, '2.1.0', '', 'الإصدار الأولي المستقر مع درع الحماية السحابي', 0, ?)
+        """, (datetime.now().isoformat(),))
+
     conn.commit()
     conn.close()
 
 def _random_code(length=4):
     chars = string.ascii_uppercase + string.digits
-    # Remove ambiguous characters
     for bad in "0O1I":
         chars = chars.replace(bad, "")
     return "".join(secrets.choice(chars) for _ in range(length))
@@ -53,13 +64,10 @@ def _random_code(length=4):
 def generate_key(days: int = 30, notes: str = "") -> str:
     conn = get_connection()
     c = conn.cursor()
-    
-    # Format: FROK-2026-XXXX-XXXX-30D
     part1 = _random_code(4)
     part2 = _random_code(4)
     tag = "LIFE" if days >= 9999 else f"{days}D"
     key_code = f"FROK-2026-{part1}-{part2}-{tag}"
-    
     now = datetime.now().isoformat()
     c.execute("""
         INSERT INTO licenses (key_code, days, notes, is_active, is_used, created_at)
@@ -81,13 +89,10 @@ def list_keys() -> list:
     c = conn.cursor()
     c.execute("SELECT * FROM licenses ORDER BY id DESC")
     rows = c.fetchall()
-    
     now = datetime.now()
     results = []
     for r in rows:
         d = dict(r)
-        
-        # Calculate status
         if not d["is_active"]:
             d["status"] = "banned"
             d["status_label"] = "معطل / محظور"
@@ -95,7 +100,6 @@ def list_keys() -> list:
             d["status"] = "ready"
             d["status_label"] = "جاهز للاستخدام"
         else:
-            # Check expiration
             exp = datetime.fromisoformat(d["expires_at"]) if d["expires_at"] else None
             if exp and now > exp:
                 d["status"] = "expired"
@@ -108,16 +112,13 @@ def list_keys() -> list:
                     d["days_left"] = max(0, diff.days)
                 else:
                     d["days_left"] = 9999
-                    
         results.append(d)
-        
     conn.close()
     return results
 
 def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[bool, str, dict]:
     key_code = (key_code or "").strip().upper()
     hwid = (hwid or "").strip()
-    
     if not key_code:
         return False, "يرجى إدخال كود الترخيص", {}
     if not hwid:
@@ -127,27 +128,21 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
     c = conn.cursor()
     c.execute("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
     row = c.fetchone()
-    
     if not row:
         conn.close()
         return False, "كود الترخيص غير صحيح أو غير موجود في النظام", {}
-        
     lic = dict(row)
-    
     if not lic["is_active"]:
         conn.close()
         return False, "تم إيقاف هذا الترخيص من قبل الإدارة", {}
 
     now = datetime.now()
-    
-    # First time activation
     if not lic["is_used"]:
         days = lic["days"]
         if days >= 9999:
             expires_at = (now + timedelta(days=36500)).isoformat()
         else:
             expires_at = (now + timedelta(days=days)).isoformat()
-            
         c.execute("""
             UPDATE licenses
             SET is_used = 1, hwid = ?, device_name = ?, activated_at = ?, expires_at = ?
@@ -155,7 +150,6 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
         """, (hwid, device_name, now.isoformat(), expires_at, lic["id"]))
         conn.commit()
         conn.close()
-        
         return True, "تم تفعيل الترخيص بنجاح!", {
             "key_code": key_code,
             "days": days,
@@ -163,12 +157,10 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
             "days_left": days if days < 9999 else "مدى الحياة"
         }
 
-    # Already activated: Check HWID device lock
     if lic["hwid"] and lic["hwid"] != hwid:
         conn.close()
         return False, "هذا الكود مفعل مسبقاً على جهاز آخر! اتصل بالدعم لإعادة ضبط الجهاز.", {}
 
-    # Check expiration
     exp = datetime.fromisoformat(lic["expires_at"]) if lic["expires_at"] else None
     if exp and now > exp:
         conn.close()
@@ -185,33 +177,25 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
 def verify_license(key_code: str, hwid: str) -> tuple[bool, str, dict]:
     key_code = (key_code or "").strip().upper()
     hwid = (hwid or "").strip()
-
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
     row = c.fetchone()
-    
     if not row:
         conn.close()
         return False, "الترخيص غير موجود", {}
-
     lic = dict(row)
     conn.close()
-    
     if not lic["is_active"]:
         return False, "تم حظر هذا الترخيص من قبل الإدارة", {}
-
     if not lic["is_used"]:
         return False, "الكود لم يتم تفعيله بعد", {}
-
     if lic["hwid"] and lic["hwid"] != hwid:
         return False, "الجهاز غير متطابق مع الترخيص", {}
-
     now = datetime.now()
     exp = datetime.fromisoformat(lic["expires_at"]) if lic["expires_at"] else None
     if exp and now > exp:
         return False, "انتهت صلاحية الترخيص", {}
-
     days_left = (exp - now).days if exp else 9999
     return True, "الترخيص صالح ونشط", {
         "key_code": key_code,
@@ -245,20 +229,53 @@ def get_stats() -> dict:
     c = conn.cursor()
     c.execute("SELECT COUNT(*) FROM licenses")
     total = c.fetchone()[0]
-    
     c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 1 AND is_used = 1")
     active_used = c.fetchone()[0]
-    
     c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 1 AND is_used = 0")
     ready = c.fetchone()[0]
-    
     c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 0")
     banned = c.fetchone()[0]
-    
     conn.close()
     return {
         "total": total,
         "active": active_used,
         "ready": ready,
         "banned": banned
+    }
+
+# =========================================================
+# App Auto-Updates Management
+# =========================================================
+def get_latest_version() -> dict:
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM app_updates WHERE id = 1")
+    row = c.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return {
+        "version": "2.1.0",
+        "download_url": "",
+        "release_notes": "الإصدار الأولي المستقر",
+        "is_mandatory": 0,
+        "updated_at": datetime.now().isoformat()
+    }
+
+def set_latest_version(version: str, download_url: str, release_notes: str = "", is_mandatory: bool = False) -> dict:
+    conn = get_connection()
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    c.execute("""
+        INSERT OR REPLACE INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
+        VALUES (1, ?, ?, ?, ?, ?)
+    """, (version.strip(), download_url.strip(), release_notes.strip(), 1 if is_mandatory else 0, now))
+    conn.commit()
+    conn.close()
+    return {
+        "version": version.strip(),
+        "download_url": download_url.strip(),
+        "release_notes": release_notes.strip(),
+        "is_mandatory": is_mandatory,
+        "updated_at": now
     }
