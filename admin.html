@@ -87,6 +87,36 @@ body {
   background: var(--red);
   color: #fff;
 }
+.btn-backup {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-backup:hover {
+  background: #3b82f6;
+  color: #fff;
+}
+.btn-restore {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-restore:hover {
+  background: #10b981;
+  color: #fff;
+}
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -352,7 +382,13 @@ tr:hover td {
         <div class="brand-sub">نظام إدارة التراخيص والتحديثات السحابية (Cloud Licensing & Auto-Updates)</div>
       </div>
     </div>
-    <button class="btn-logout" onclick="adminLogout()">تسجيل الخروج</button>
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <span id="dbModeBadge" class="badge" style="background: rgba(234, 179, 8, 0.15); color: #eab308; font-size: 11.5px;">جاري فحص قاعدة البيانات...</span>
+      <button class="btn-backup" onclick="downloadBackup()" title="تحميل ملف JSON يحتوي على كل المفاتيح كنسخة احتياطية">تحميل نسخة احتياطية</button>
+      <button class="btn-restore" onclick="document.getElementById('fileRestoreInput').click()" title="استرجاع المفاتيح من ملف JSON سابق">استعادة نسخة</button>
+      <input type="file" id="fileRestoreInput" accept=".json" style="display:none;" onchange="handleRestoreFile(this)">
+      <button class="btn-logout" onclick="adminLogout()">تسجيل الخروج</button>
+    </div>
   </div>
 
   <!-- Stats Grid -->
@@ -528,7 +564,68 @@ async function loadStats() {
     document.getElementById("statActive").textContent = res.stats.active;
     document.getElementById("statReady").textContent = res.stats.ready;
     document.getElementById("statBanned").textContent = res.stats.banned;
+
+    const dbBadge = document.getElementById("dbModeBadge");
+    if (dbBadge) {
+      if (res.stats.is_postgres) {
+        dbBadge.style.background = "rgba(16, 185, 129, 0.15)";
+        dbBadge.style.color = "#10b981";
+        dbBadge.textContent = "السحابة الدائمة (PostgreSQL) - نشطة";
+      } else {
+        dbBadge.style.background = "rgba(234, 179, 8, 0.15)";
+        dbBadge.style.color = "#eab308";
+        dbBadge.textContent = "تخزين محلي (SQLite) - يُنصح بربط DATABASE_URL";
+      }
+    }
   } catch (e) {}
+}
+
+async function downloadBackup() {
+  try {
+    const res = await api("/api/admin/backup");
+    const jsonStr = JSON.stringify(res, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateStr = new Date().toISOString().split("T")[0];
+    a.href = url;
+    a.download = `frok_licenses_backup_${dateStr}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert("خطأ أثناء تحميل النسخة الاحتياطية: " + e.message);
+  }
+}
+
+async function handleRestoreFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      const count = data.licenses_count || (data.licenses && data.licenses.length) || 0;
+      if (!confirm(`هل تريد استعادة المفاتيح من ملف النسخة الاحتياطية (${count} ترخيص)؟`)) {
+        input.value = "";
+        return;
+      }
+      const res = await api("/api/admin/restore", {
+        method: "POST",
+        body: JSON.stringify(data)
+      });
+      alert(res.message || "تمت استعادة البيانات بنجاح!");
+      await loadStats();
+      await loadKeys();
+      await loadUpdateConfig();
+    } catch (err) {
+      alert("خطأ في قراءة أو استعادة ملف النسخة الاحتياطية: " + err.message);
+    } finally {
+      input.value = "";
+    }
+  };
+  reader.readAsText(file);
 }
 
 async function loadKeys() {

@@ -1,6 +1,8 @@
 """
 Database manager for FROK Cloud Licensing & Auto-Updates.
-Supports SQLite out of the box with zero external DB dependencies.
+Supports PostgreSQL (Neon, Supabase, Render PostgreSQL via DATABASE_URL)
+and falls back to SQLite seamlessly for local development or simple setups.
+Also includes full Backup & Restore (JSON) functionality.
 """
 import sqlite3
 import os
@@ -9,51 +11,128 @@ import string
 from datetime import datetime, timedelta
 from pathlib import Path
 
+# PostgreSQL or SQLite determination
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
 DB_FILE = Path(os.getenv("DB_PATH", Path(__file__).resolve().parent / "frok_licenses.db"))
 
+def is_postgres():
+    return bool(DATABASE_URL)
+
 def get_connection():
-    conn = sqlite3.connect(str(DB_FILE))
+    if is_postgres():
+        try:
+            import psycopg2
+            from psycopg2.extras import RealDictCursor
+            conn = psycopg2.connect(DATABASE_URL)
+            return conn, True
+        except Exception as e:
+            print(f"[DB Warning] Could not connect to Postgres ({e}), falling back to SQLite.")
+    
+    conn = sqlite3.connect(str(DB_FILE), timeout=30.0)
     conn.row_factory = sqlite3.Row
-    return conn
+    return conn, False
+
+class DB:
+    def __init__(self):
+        self.conn, self.is_pg = get_connection()
+        if self.is_pg:
+            from psycopg2.extras import RealDictCursor
+            self.cursor = self.conn.cursor(cursor_factory=RealDictCursor)
+        else:
+            self.cursor = self.conn.cursor()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type is None:
+            self.conn.commit()
+        else:
+            self.conn.rollback()
+        self.cursor.close()
+        self.conn.close()
+
+    def query(self, sql: str, params: tuple = ()):
+        if self.is_pg:
+            sql = sql.replace("?", "%s")
+        self.cursor.execute(sql, params)
+        return self.cursor
+
+    def fetchone(self):
+        row = self.cursor.fetchone()
+        return dict(row) if row else None
+
+    def fetchall(self):
+        rows = self.cursor.fetchall()
+        return [dict(r) for r in rows] if rows else []
 
 def init_db():
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS licenses (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            key_code TEXT UNIQUE NOT NULL,
-            days INTEGER NOT NULL,
-            notes TEXT,
-            hwid TEXT,
-            device_name TEXT,
-            is_active INTEGER DEFAULT 1,
-            is_used INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL,
-            activated_at TEXT,
-            expires_at TEXT
-        )
-    """)
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS app_updates (
-            id INTEGER PRIMARY KEY,
-            version TEXT NOT NULL,
-            download_url TEXT NOT NULL,
-            release_notes TEXT,
-            is_mandatory INTEGER DEFAULT 0,
-            updated_at TEXT NOT NULL
-        )
-    """)
-    # Set default version 2.1.0 if not exists
-    c.execute("SELECT COUNT(*) FROM app_updates")
-    if c.fetchone()[0] == 0:
-        c.execute("""
-            INSERT INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
-            VALUES (1, '2.1.0', '', 'الإصدار الأولي المستقر مع درع الحماية السحابي', 0, ?)
-        """, (datetime.now().isoformat(),))
+    with DB() as db:
+        if db.is_pg:
+            db.query("""
+                CREATE TABLE IF NOT EXISTS licenses (
+                    id SERIAL PRIMARY KEY,
+                    key_code TEXT UNIQUE NOT NULL,
+                    days INTEGER NOT NULL,
+                    notes TEXT,
+                    hwid TEXT,
+                    device_name TEXT,
+                    is_active INTEGER DEFAULT 1,
+                    is_used INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    activated_at TEXT,
+                    expires_at TEXT
+                )
+            """)
+            db.query("""
+                CREATE TABLE IF NOT EXISTS app_updates (
+                    id INTEGER PRIMARY KEY,
+                    version TEXT NOT NULL,
+                    download_url TEXT NOT NULL,
+                    release_notes TEXT,
+                    is_mandatory INTEGER DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+        else:
+            db.query("""
+                CREATE TABLE IF NOT EXISTS licenses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key_code TEXT UNIQUE NOT NULL,
+                    days INTEGER NOT NULL,
+                    notes TEXT,
+                    hwid TEXT,
+                    device_name TEXT,
+                    is_active INTEGER DEFAULT 1,
+                    is_used INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    activated_at TEXT,
+                    expires_at TEXT
+                )
+            """)
+            db.query("""
+                CREATE TABLE IF NOT EXISTS app_updates (
+                    id INTEGER PRIMARY KEY,
+                    version TEXT NOT NULL,
+                    download_url TEXT NOT NULL,
+                    release_notes TEXT,
+                    is_mandatory INTEGER DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                )
+            """)
 
-    conn.commit()
-    conn.close()
+        # Set default version 2.1.0 if not exists
+        db.query("SELECT COUNT(*) AS cnt FROM app_updates")
+        row = db.fetchone()
+        cnt = list(row.values())[0] if row else 0
+        if cnt == 0:
+            db.query("""
+                INSERT INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
+                VALUES (1, '2.1.0', '', 'الإصدار الأولي المستقر مع درع الحماية السحابي', 0, ?)
+            """, (datetime.now().isoformat(),))
 
 def _random_code(length=4):
     chars = string.ascii_uppercase + string.digits
@@ -62,19 +141,16 @@ def _random_code(length=4):
     return "".join(secrets.choice(chars) for _ in range(length))
 
 def generate_key(days: int = 30, notes: str = "") -> str:
-    conn = get_connection()
-    c = conn.cursor()
     part1 = _random_code(4)
     part2 = _random_code(4)
     tag = "LIFE" if days >= 9999 else f"{days}D"
     key_code = f"FROK-2026-{part1}-{part2}-{tag}"
     now = datetime.now().isoformat()
-    c.execute("""
-        INSERT INTO licenses (key_code, days, notes, is_active, is_used, created_at)
-        VALUES (?, ?, ?, 1, 0, ?)
-    """, (key_code, days, notes, now))
-    conn.commit()
-    conn.close()
+    with DB() as db:
+        db.query("""
+            INSERT INTO licenses (key_code, days, notes, is_active, is_used, created_at)
+            VALUES (?, ?, ?, 1, 0, ?)
+        """, (key_code, days, notes, now))
     return key_code
 
 def generate_multiple_keys(count: int, days: int = 30, notes: str = "") -> list:
@@ -85,22 +161,21 @@ def generate_multiple_keys(count: int, days: int = 30, notes: str = "") -> list:
     return keys
 
 def list_keys() -> list:
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM licenses ORDER BY id DESC")
-    rows = c.fetchall()
+    with DB() as db:
+        db.query("SELECT * FROM licenses ORDER BY id DESC")
+        rows = db.fetchall()
     now = datetime.now()
     results = []
-    for r in rows:
-        d = dict(r)
-        if not d["is_active"]:
+    for d in rows:
+        if not d.get("is_active"):
             d["status"] = "banned"
             d["status_label"] = "معطل / محظور"
-        elif not d["is_used"]:
+        elif not d.get("is_used"):
             d["status"] = "ready"
             d["status_label"] = "جاهز للاستخدام"
         else:
-            exp = datetime.fromisoformat(d["expires_at"]) if d["expires_at"] else None
+            exp_str = d.get("expires_at")
+            exp = datetime.fromisoformat(exp_str) if exp_str else None
             if exp and now > exp:
                 d["status"] = "expired"
                 d["status_label"] = "منتهي الصلاحية"
@@ -113,7 +188,6 @@ def list_keys() -> list:
                 else:
                     d["days_left"] = 9999
         results.append(d)
-    conn.close()
     return results
 
 def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[bool, str, dict]:
@@ -124,76 +198,63 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
     if not hwid:
         return False, "معرف الجهاز (HWID) مفقود", {}
 
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
-    row = c.fetchone()
-    if not row:
-        conn.close()
-        return False, "كود الترخيص غير صحيح أو غير موجود في النظام", {}
-    lic = dict(row)
-    if not lic["is_active"]:
-        conn.close()
-        return False, "تم إيقاف هذا الترخيص من قبل الإدارة", {}
+    with DB() as db:
+        db.query("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
+        lic = db.fetchone()
+        if not lic:
+            return False, "كود الترخيص غير صحيح أو غير موجود في النظام", {}
+        if not lic["is_active"]:
+            return False, "تم إيقاف هذا الترخيص من قبل الإدارة", {}
 
-    now = datetime.now()
-    if not lic["is_used"]:
-        days = lic["days"]
-        if days >= 9999:
-            expires_at = (now + timedelta(days=36500)).isoformat()
-        else:
-            expires_at = (now + timedelta(days=days)).isoformat()
-        c.execute("""
-            UPDATE licenses
-            SET is_used = 1, hwid = ?, device_name = ?, activated_at = ?, expires_at = ?
-            WHERE id = ?
-        """, (hwid, device_name, now.isoformat(), expires_at, lic["id"]))
-        conn.commit()
-        conn.close()
-        return True, "تم تفعيل الترخيص بنجاح!", {
+        now = datetime.now()
+        if not lic["is_used"]:
+            days = lic["days"]
+            if days >= 9999:
+                expires_at = (now + timedelta(days=36500)).isoformat()
+            else:
+                expires_at = (now + timedelta(days=days)).isoformat()
+            db.query("""
+                UPDATE licenses
+                SET is_used = 1, hwid = ?, device_name = ?, activated_at = ?, expires_at = ?
+                WHERE id = ?
+            """, (hwid, device_name, now.isoformat(), expires_at, lic["id"]))
+            return True, "تم تفعيل الترخيص بنجاح!", {
+                "key_code": key_code,
+                "days": days,
+                "expires_at": expires_at,
+                "days_left": days if days < 9999 else "مدى الحياة"
+            }
+
+        if lic.get("hwid") and lic["hwid"] != hwid:
+            return False, "هذا الكود مفعل مسبقاً على جهاز آخر! اتصل بالدعم لإعادة ضبط الجهاز.", {}
+
+        exp = datetime.fromisoformat(lic["expires_at"]) if lic.get("expires_at") else None
+        if exp and now > exp:
+            return False, "انتهت فترة صلاحية هذا الترخيص! يرجى التجديد للمتابعة.", {}
+
+        days_left = (exp - now).days if exp else 9999
+        return True, "الترخيص نشط ومقترن بجهازك!", {
             "key_code": key_code,
-            "days": days,
-            "expires_at": expires_at,
-            "days_left": days if days < 9999 else "مدى الحياة"
+            "expires_at": lic["expires_at"],
+            "days_left": days_left
         }
-
-    if lic["hwid"] and lic["hwid"] != hwid:
-        conn.close()
-        return False, "هذا الكود مفعل مسبقاً على جهاز آخر! اتصل بالدعم لإعادة ضبط الجهاز.", {}
-
-    exp = datetime.fromisoformat(lic["expires_at"]) if lic["expires_at"] else None
-    if exp and now > exp:
-        conn.close()
-        return False, "انتهت فترة صلاحية هذا الترخيص! يرجى التجديد للمتابعة.", {}
-
-    days_left = (exp - now).days if exp else 9999
-    conn.close()
-    return True, "الترخيص نشط ومقترن بجهازك!", {
-        "key_code": key_code,
-        "expires_at": lic["expires_at"],
-        "days_left": days_left
-    }
 
 def verify_license(key_code: str, hwid: str) -> tuple[bool, str, dict]:
     key_code = (key_code or "").strip().upper()
     hwid = (hwid or "").strip()
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
-    row = c.fetchone()
-    if not row:
-        conn.close()
+    with DB() as db:
+        db.query("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
+        lic = db.fetchone()
+    if not lic:
         return False, "الترخيص غير موجود", {}
-    lic = dict(row)
-    conn.close()
     if not lic["is_active"]:
         return False, "تم حظر هذا الترخيص من قبل الإدارة", {}
     if not lic["is_used"]:
         return False, "الكود لم يتم تفعيله بعد", {}
-    if lic["hwid"] and lic["hwid"] != hwid:
+    if lic.get("hwid") and lic["hwid"] != hwid:
         return False, "الجهاز غير متطابق مع الترخيص", {}
     now = datetime.now()
-    exp = datetime.fromisoformat(lic["expires_at"]) if lic["expires_at"] else None
+    exp = datetime.fromisoformat(lic["expires_at"]) if lic.get("expires_at") else None
     if exp and now > exp:
         return False, "انتهت صلاحية الترخيص", {}
     days_left = (exp - now).days if exp else 9999
@@ -204,56 +265,52 @@ def verify_license(key_code: str, hwid: str) -> tuple[bool, str, dict]:
     }
 
 def toggle_key(key_id: int, is_active: bool):
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("UPDATE licenses SET is_active = ? WHERE id = ?", (1 if is_active else 0, key_id))
-    conn.commit()
-    conn.close()
+    with DB() as db:
+        db.query("UPDATE licenses SET is_active = ? WHERE id = ?", (1 if is_active else 0, key_id))
 
 def reset_key_hwid(key_id: int):
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("UPDATE licenses SET hwid = NULL, device_name = NULL WHERE id = ?", (key_id,))
-    conn.commit()
-    conn.close()
+    with DB() as db:
+        db.query("UPDATE licenses SET hwid = NULL, device_name = NULL WHERE id = ?", (key_id,))
 
 def delete_key(key_id: int):
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("DELETE FROM licenses WHERE id = ?", (key_id,))
-    conn.commit()
-    conn.close()
+    with DB() as db:
+        db.query("DELETE FROM licenses WHERE id = ?", (key_id,))
 
 def get_stats() -> dict:
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT COUNT(*) FROM licenses")
-    total = c.fetchone()[0]
-    c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 1 AND is_used = 1")
-    active_used = c.fetchone()[0]
-    c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 1 AND is_used = 0")
-    ready = c.fetchone()[0]
-    c.execute("SELECT COUNT(*) FROM licenses WHERE is_active = 0")
-    banned = c.fetchone()[0]
-    conn.close()
+    with DB() as db:
+        db.query("SELECT COUNT(*) AS total FROM licenses")
+        r_total = db.fetchone()
+        total = list(r_total.values())[0] if r_total else 0
+
+        db.query("SELECT COUNT(*) AS active FROM licenses WHERE is_active = 1 AND is_used = 1")
+        r_active = db.fetchone()
+        active_used = list(r_active.values())[0] if r_active else 0
+
+        db.query("SELECT COUNT(*) AS ready FROM licenses WHERE is_active = 1 AND is_used = 0")
+        r_ready = db.fetchone()
+        ready = list(r_ready.values())[0] if r_ready else 0
+
+        db.query("SELECT COUNT(*) AS banned FROM licenses WHERE is_active = 0")
+        r_banned = db.fetchone()
+        banned = list(r_banned.values())[0] if r_banned else 0
+
     return {
         "total": total,
         "active": active_used,
         "ready": ready,
-        "banned": banned
+        "banned": banned,
+        "is_postgres": is_postgres()
     }
 
 # =========================================================
 # App Auto-Updates Management
 # =========================================================
 def get_latest_version() -> dict:
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM app_updates WHERE id = 1")
-    row = c.fetchone()
-    conn.close()
+    with DB() as db:
+        db.query("SELECT * FROM app_updates WHERE id = 1")
+        row = db.fetchone()
     if row:
-        return dict(row)
+        return row
     return {
         "version": "2.1.0",
         "download_url": "",
@@ -263,19 +320,108 @@ def get_latest_version() -> dict:
     }
 
 def set_latest_version(version: str, download_url: str, release_notes: str = "", is_mandatory: bool = False) -> dict:
-    conn = get_connection()
-    c = conn.cursor()
     now = datetime.now().isoformat()
-    c.execute("""
-        INSERT OR REPLACE INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
-        VALUES (1, ?, ?, ?, ?, ?)
-    """, (version.strip(), download_url.strip(), release_notes.strip(), 1 if is_mandatory else 0, now))
-    conn.commit()
-    conn.close()
+    mand_val = 1 if is_mandatory else 0
+    with DB() as db:
+        db.query("SELECT COUNT(*) AS cnt FROM app_updates WHERE id = 1")
+        row = db.fetchone()
+        cnt = list(row.values())[0] if row else 0
+        if cnt > 0:
+            db.query("""
+                UPDATE app_updates
+                SET version = ?, download_url = ?, release_notes = ?, is_mandatory = ?, updated_at = ?
+                WHERE id = 1
+            """, (version.strip(), download_url.strip(), release_notes.strip(), mand_val, now))
+        else:
+            db.query("""
+                INSERT INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?)
+            """, (version.strip(), download_url.strip(), release_notes.strip(), mand_val, now))
     return {
         "version": version.strip(),
         "download_url": download_url.strip(),
         "release_notes": release_notes.strip(),
         "is_mandatory": is_mandatory,
         "updated_at": now
+    }
+
+# =========================================================
+# Backup & Restore (JSON)
+# =========================================================
+def export_backup() -> dict:
+    with DB() as db:
+        db.query("SELECT * FROM licenses ORDER BY id ASC")
+        licenses = db.fetchall()
+        db.query("SELECT * FROM app_updates WHERE id = 1")
+        update = db.fetchone() or {}
+    return {
+        "system": "FROK Cloud Licensing",
+        "exported_at": datetime.now().isoformat(),
+        "licenses_count": len(licenses),
+        "licenses": licenses,
+        "app_updates": update
+    }
+
+def import_backup(data: dict) -> dict:
+    licenses = data.get("licenses", [])
+    updates = data.get("app_updates", {})
+    imported_count = 0
+    updated_count = 0
+
+    with DB() as db:
+        for lic in licenses:
+            key_code = lic.get("key_code")
+            if not key_code:
+                continue
+            db.query("SELECT id FROM licenses WHERE key_code = ?", (key_code,))
+            existing = db.fetchone()
+            if existing:
+                db.query("""
+                    UPDATE licenses
+                    SET days = ?, notes = ?, hwid = ?, device_name = ?,
+                        is_active = ?, is_used = ?, activated_at = ?, expires_at = ?
+                    WHERE key_code = ?
+                """, (
+                    lic.get("days", 30),
+                    lic.get("notes", ""),
+                    lic.get("hwid"),
+                    lic.get("device_name"),
+                    1 if lic.get("is_active", 1) else 0,
+                    1 if lic.get("is_used", 0) else 0,
+                    lic.get("activated_at"),
+                    lic.get("expires_at"),
+                    key_code
+                ))
+                updated_count += 1
+            else:
+                db.query("""
+                    INSERT INTO licenses (key_code, days, notes, hwid, device_name, is_active, is_used, created_at, activated_at, expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    key_code,
+                    lic.get("days", 30),
+                    lic.get("notes", ""),
+                    lic.get("hwid"),
+                    lic.get("device_name"),
+                    1 if lic.get("is_active", 1) else 0,
+                    1 if lic.get("is_used", 0) else 0,
+                    lic.get("created_at") or datetime.now().isoformat(),
+                    lic.get("activated_at"),
+                    lic.get("expires_at")
+                ))
+                imported_count += 1
+
+    if updates and updates.get("version"):
+        set_latest_version(
+            version=updates.get("version", "2.1.0"),
+            download_url=updates.get("download_url", ""),
+            release_notes=updates.get("release_notes", ""),
+            is_mandatory=bool(updates.get("is_mandatory", 0))
+        )
+
+    return {
+        "ok": True,
+        "imported": imported_count,
+        "updated": updated_count,
+        "total": imported_count + updated_count
     }

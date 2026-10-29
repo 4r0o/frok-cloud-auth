@@ -151,6 +151,15 @@ def api_admin_set_updates(req: UpdateConfigReq, auth: bool = Depends(verify_admi
     )
     return {"ok": True, "message": "تم حفظ ونشر التحديث بنجاح!", "update": saved}
 
+@app.get("/api/admin/backup")
+def api_admin_backup(auth: bool = Depends(verify_admin)):
+    return database.export_backup()
+
+@app.post("/api/admin/restore")
+def api_admin_restore(req: dict, auth: bool = Depends(verify_admin)):
+    res = database.import_backup(req)
+    return {"ok": True, "message": f"تم استرجاع {res['imported']} ترخيص جديد وتحديث {res['updated']} ترخيص بنجاح!", "result": res}
+
 # =========================================================
 # Admin Web Dashboard (HTML Interface)
 # =========================================================
