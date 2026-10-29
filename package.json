@@ -1,0 +1,12 @@
+{
+  "name": "frok-cloud-auth",
+  "version": "2.1.0",
+  "description": "FROK Studio Cloud Licensing & Auto-Update Server",
+  "scripts": {
+    "build": "python -c \"import ast; ast.parse(open('database.py', encoding='utf-8').read()); ast.parse(open('main.py', encoding='utf-8').read()); print('Build syntax verified!')\""
+  },
+  "dependencies": {
+    "@neon/config": "^1.9.5",
+    "@neon/env": "^1.6.6"
+  }
+}
