@@ -147,7 +147,17 @@ class AuthHandler(BaseHTTPRequestHandler):
             # Determine if this version is a mandatory update.
             # Set FROK_MANDATORY_MIN_VERSION on the server to force-update old clients.
             # Example: FROK_MANDATORY_MIN_VERSION=2.2.0 forces all v2.1.x clients to update.
-            client_version = self.headers.get("X-App-Version", "0.0.0").strip()
+            client_version = self.headers.get("X-App-Version", "").strip()
+            if not client_version:
+                return self._json({
+                    "ok": True,
+                    "latest_version": APP_VERSION,
+                    "update_available": False,
+                    "is_mandatory": False,
+                    "download_url": DOWNLOAD_URL,
+                    "release_notes": "",
+                })
+
             is_mandatory = False
             if MANDATORY_MIN_VERSION and client_version:
                 # Mandatory if client is below the minimum required version
