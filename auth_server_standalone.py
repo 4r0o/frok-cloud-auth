@@ -144,10 +144,9 @@ class AuthHandler(BaseHTTPRequestHandler):
 
         # App version — called by frok_cloud_license.check_for_updates()
         if url.path == "/api/app/version":
-            # Determine if this version is a mandatory update.
-            # Set FROK_MANDATORY_MIN_VERSION on the server to force-update old clients.
-            # Example: FROK_MANDATORY_MIN_VERSION=2.2.0 forces all v2.1.x clients to update.
             client_version = self.headers.get("X-App-Version", "").strip()
+
+            # If client didn't send its version we can't compare — return no update
             if not client_version:
                 return self._json({
                     "ok": True,
@@ -159,11 +158,12 @@ class AuthHandler(BaseHTTPRequestHandler):
                 })
 
             is_mandatory = False
-            if MANDATORY_MIN_VERSION and client_version:
-                # Mandatory if client is below the minimum required version
+            if MANDATORY_MIN_VERSION:
                 is_mandatory = _parse_version(client_version) < _parse_version(MANDATORY_MIN_VERSION)
-            # update_available is true whenever latest > client
+
+            # Only show update if server version is STRICTLY greater than client
             update_available = _parse_version(APP_VERSION) > _parse_version(client_version)
+
             return self._json({
                 "ok": True,
                 "latest_version": APP_VERSION,

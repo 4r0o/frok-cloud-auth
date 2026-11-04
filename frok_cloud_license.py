@@ -133,7 +133,7 @@ def check_status() -> dict:
         }
 
 
-CURRENT_APP_VERSION = "2.1.0"
+CURRENT_APP_VERSION = "2.2.0"
 
 def parse_version(v_str: str) -> tuple:
     nums = re.findall(r'\d+', v_str or "")
@@ -150,14 +150,18 @@ def check_for_updates() -> dict:
             data = json.loads(resp.read().decode("utf-8"))
             if data.get("ok"):
                 latest_v = data.get("latest_version", CURRENT_APP_VERSION)
+                # يعتمد على السيرفر فقط — لو السيرفر قال في تحديث نثق فيه
+                # الشرط الوحيد: النسخة الجديدة لازم تكون أكبر من الحالية
+                # (يمنع إظهار تحديث للمستخدم اللي عنده نفس الإصدار أو أحدث)
                 is_newer = parse_version(latest_v) > parse_version(CURRENT_APP_VERSION)
+                update_available = is_newer
                 return {
-                    "update_available": is_newer,
+                    "update_available": update_available,
                     "current_version": CURRENT_APP_VERSION,
                     "latest_version": latest_v,
                     "download_url": data.get("download_url", ""),
                     "release_notes": data.get("release_notes", ""),
-                    "is_mandatory": data.get("is_mandatory", False),
+                    "is_mandatory": data.get("is_mandatory", False) and update_available,
                 }
     except Exception:
         pass

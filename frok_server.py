@@ -334,9 +334,10 @@ def patched_do_post(self):
     if url.path == "/api/cc/preview-frame":
         try:
             body = self._body_json()
-            filename = (body.get("fileName") or "").strip()
-            preset_id = (body.get("presetId") or "tiktok_4k").strip()
-            options = body.get("options", {})
+            filename  = (body.get("fileName") or "").strip()
+            preset_id = (body.get("presetId") or "pro_sharp_clean").strip()
+            options   = body.get("options", {})
+            timestamp = float(body.get("timestamp", 1.0))
             if not filename:
                 return self._json({"error": "يرجى تحديد ملف فيديو"}, 400)
 
@@ -344,7 +345,9 @@ def patched_do_post(self):
             if candidate is None:
                 return self._json({"error": "ملف الفيديو غير موجود"}, 404)
 
-            urls = frok_cc.generate_user_frame_preview(str(candidate), preset_id=preset_id, options=options)
+            urls = frok_cc.generate_user_frame_preview(
+                str(candidate), preset_id=preset_id, options=options, timestamp=timestamp
+            )
             if not urls:
                 return self._json({"error": "فشل استخراج إطار المعاينة"}, 500)
 
@@ -478,16 +481,21 @@ def patched_do_post(self):
                 return self._json({"error": f"file not found: {Path(rel_file).name}"}, 404)
 
             title = body.get("title", full_path.stem)
+            # Allow the client to pick a specific browser (chrome / edge / auto)
+            browser = (body.get("browser") or "auto").strip().lower()
+            if browser not in ("chrome", "edge", "auto"):
+                browser = "auto"
+
             uploader_script = str(BASE_DIR / "frok_tiktok_uploader.py")
-            cmd = [sys.executable, uploader_script, str(full_path), str(title)]
-            print(f"[frok uploader] Launching Chrome uploader: {full_path}")
+            cmd = [sys.executable, uploader_script, str(full_path), str(title), browser]
+            print(f"[frok uploader] Launching uploader (browser={browser}): {full_path}")
             if sys.platform == "win32":
                 DETACHED = 0x00000008
                 CREATE_NEW_GROUP = 0x00000200
                 subprocess.Popen(cmd, creationflags=DETACHED | CREATE_NEW_GROUP, close_fds=True)
             else:
                 subprocess.Popen(cmd)
-            return self._json({"ok": True, "message": "upload started"})
+            return self._json({"ok": True, "message": f"upload started (browser: {browser})"})
         except Exception as e:
             return self._json({"error": str(e)}, 500)
 
@@ -536,18 +544,46 @@ def patched_do_get(self):
         self.wfile.write(data)
         return
 
+    if url.path == "/api/cc/status":
+        from urllib.parse import parse_qs
+        qs = parse_qs(url.query)
+        task_id = qs.get("id", [None])[0]
+        if not task_id or task_id not in frok_cc.ACTIVE_CC_TASKS:
+            return self._json({"status": "not_found", "error": "المهمة غير موجودة"}, 404)
+        return self._json(frok_cc.ACTIVE_CC_TASKS[task_id])
+
+    if url.path == "/api/cc/download":
+        from urllib.parse import parse_qs
+        qs = parse_qs(url.query)
+        fname = qs.get("file", [None])[0]
+        if not fname:
+            return self._json({"error": "اسم الملف غير محدد"}, 400)
+        target = frok_cc.CC_EXPORT_DIR / Path(fname).name
+        if not target.exists():
+            return self._json({"error": "الملف المطلوب غير موجود"}, 404)
+        data = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
+        return
+
     if url.path == "/api/cc/user-frame":
         from urllib.parse import parse_qs
         qs = parse_qs(url.query)
         frame_type = qs.get("type", ["orig"])[0]
+        # Sanitize: only allow alphanumeric + underscore to prevent path traversal
+        import re as _re
+        frame_type = _re.sub(r'[^a-zA-Z0-9_]', '', frame_type)
         if frame_type == "orig":
             target = WORKSPACE_DIR / "cc_user_orig.jpg"
         else:
             target = WORKSPACE_DIR / f"cc_user_{frame_type}.jpg"
-
         if not target.exists():
             return self._json({"error": "إطار المعاينة غير متوفر"}, 404)
-
         data = target.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", "image/jpeg")
