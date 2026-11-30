@@ -16,7 +16,7 @@ import database
 # Initialize Database on startup
 database.init_db()
 
-app = FastAPI(title="FROK Cloud Licensing System", version="2.1.0")
+app = FastAPI(title="FROK Cloud Licensing System", version="9.0.0")
 
 app.add_middleware(
     CORSMiddleware,

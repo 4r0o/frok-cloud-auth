@@ -472,7 +472,7 @@ tr:hover td {
         <div class="card-title" style="color: #c4b5fd;">نظام التحديثات التلقائية للبرنامج (Auto-Updater)</div>
         <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">عند نشر إصدار جديد هنا، سيظهر للمشتركين تلقائياً زر للتحديث داخل البرنامج</div>
       </div>
-      <span class="badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd;" id="badgeCurrentVersion">النسخة: 2.1.0</span>
+      <span class="badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd;" id="badgeCurrentVersion">النسخة: 9.0.0</span>
     </div>
     <div class="form-grid">
       <div class="field">
@@ -747,11 +747,11 @@ async function loadUpdateConfig() {
   try {
     const res = await api("/api/admin/updates");
     const u = res.update || {};
-    document.getElementById("updVersion").value = u.version || "2.1.0";
+    document.getElementById("updVersion").value = u.version || "9.0.0";
     document.getElementById("updUrl").value = u.download_url || "";
     document.getElementById("updNotes").value = u.release_notes || "";
     document.getElementById("updMandatory").checked = Boolean(u.is_mandatory);
-    document.getElementById("badgeCurrentVersion").textContent = "النسخة الحالية: " + (u.version || "2.1.0");
+    document.getElementById("badgeCurrentVersion").textContent = "النسخة الحالية: " + (u.version || "9.0.0");
   } catch (e) {}
 }
 

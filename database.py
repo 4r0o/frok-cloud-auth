@@ -38,6 +38,14 @@ KEY_PREFIXES = {"frok": "FROK", "fropaz": "FROPAZ"}
 def key_source(key_code: str) -> str:
     return "fropaz" if str(key_code or "").upper().startswith("FROPAZ-") else "frok"
 
+def days_left_for(exp_str) -> int | str:
+    if not exp_str:
+        return "مدى الحياة"
+    try:
+        return max(0, (datetime.fromisoformat(exp_str) - datetime.now()).days)
+    except Exception:
+        return "مدى الحياة"
+
 def platform_of(entry: dict) -> str:
     notes = str((entry or {}).get("notes") or "").upper()
     device = str((entry or {}).get("device_name") or "")
@@ -166,7 +174,7 @@ def init_db():
         if cnt == 0:
             db.query("""
                 INSERT INTO app_updates (id, version, download_url, release_notes, is_mandatory, updated_at)
-                VALUES (1, '2.1.0', '', 'الإصدار الأولي المستقر مع درع الحماية السحابي', 0, ?)
+                VALUES (1, '9.0.0', '', 'الإصدار الأولي المستقر مع درع الحماية السحابي', 0, ?)
             """, (datetime.now().isoformat(),))
 
 def _random_code(length=4):
@@ -280,6 +288,21 @@ def activate_license(key_code: str, hwid: str, device_name: str = "", app: str =
         if lic.get("hwid") and lic["hwid"] != hwid:
             return False, "هذا الكود مفعل مسبقاً على جهاز آخر! اتصل بالدعم لإعادة ضبط الجهاز.", {}
 
+        # After an admin unpair the device is NULL. Re-activating binds the new
+        # device and shows its real HWID in the dashboard again.
+        if not lic.get("hwid"):
+            db.query("""
+                UPDATE licenses
+                SET hwid = ?, device_name = ?, activated_at = ?
+                WHERE id = ?
+            """, (hwid, device_name, now.isoformat(), lic["id"]))
+            return True, "تم تفعيل الترخيص على جهازك الجديد!", {
+                "key_code": key_code,
+                "days": lic["days"],
+                "expires_at": lic.get("expires_at"),
+                "days_left": days_left_for(lic.get("expires_at"))
+            }
+
         exp = datetime.fromisoformat(lic["expires_at"]) if lic.get("expires_at") else None
         if exp and now > exp:
             return False, "انتهت فترة صلاحية هذا الترخيص! يرجى التجديد للمتابعة.", {}
@@ -306,7 +329,9 @@ def verify_license(key_code: str, hwid: str, app: str = "frok") -> tuple[bool, s
         return False, "تم حظر هذا الترخيص من قبل الإدارة", {}
     if not lic["is_used"]:
         return False, "الكود لم يتم تفعيله بعد", {}
-    if lic.get("hwid") and lic["hwid"] != hwid:
+    if not lic.get("hwid"):
+        return False, "تم فك اقتران الجهاز — يرجى إعادة التفعيل", {}
+    if lic["hwid"] != hwid:
         return False, "الجهاز غير متطابق مع الترخيص", {}
     now = datetime.now()
     exp = datetime.fromisoformat(lic["expires_at"]) if lic.get("expires_at") else None
@@ -379,7 +404,7 @@ def get_latest_version() -> dict:
     if row:
         return row
     return {
-        "version": "2.1.0",
+        "version": "9.0.0",
         "download_url": "",
         "release_notes": "الإصدار الأولي المستقر",
         "is_mandatory": 0,

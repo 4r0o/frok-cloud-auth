@@ -411,6 +411,17 @@ def redeem_license_key(key_code, hwid=None, requested_username=None):
 
     now = int(time.time())
 
+    # If already used but unpaired by admin, bind the new device.
+    if key_row["is_used"] and not key_row.get("hwid") and hwid:
+        username = key_row["redeemed_by"]
+        c.execute("UPDATE license_keys SET hwid = ? WHERE id = ?", (str(hwid).strip(), key_row["id"]))
+        c.execute("UPDATE users SET hwid = ? WHERE username = ?", (str(hwid).strip(), username))
+        conn.commit()
+        conn.close()
+        return True, "تم تفعيل الكود على جهازك الجديد!", {
+            "username": username, "hwid": str(hwid).strip()
+        }
+
     # If already used, check if the same device is attempting to log in again
     if key_row["is_used"]:
         if hwid and key_row["hwid"] == str(hwid).strip():
@@ -511,6 +522,9 @@ def verify_license_key(key_code: str, hwid: str) -> dict:
         conn.close()
         return {"ok": False, "error": "invalid_key"}
 
+    if not key_row.get("hwid"):
+        conn.close()
+        return {"ok": False, "error": "device_unpaired"}
     if key_row["hwid"] != hwid:
         conn.close()
         return {"ok": False, "error": "hwid_mismatch"}
