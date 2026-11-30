@@ -37,6 +37,8 @@ class GenerateKeysReq(BaseModel):
     days: int = 30
     notes: Optional[str] = ""
     count: int = 1
+    app: Optional[str] = "frok"
+    platform: Optional[str] = "all"
 
 class KeyActionReq(BaseModel):
     id: int
@@ -46,10 +48,16 @@ class ActivateReq(BaseModel):
     key: str
     hwid: str
     device_name: Optional[str] = ""
+    app: Optional[str] = "frok"
 
 class VerifyReq(BaseModel):
     key: str
     hwid: str
+    app: Optional[str] = "frok"
+
+class PlatformReq(BaseModel):
+    id: int
+    platform: str
 
 class UpdateConfigReq(BaseModel):
     version: str
@@ -69,14 +77,14 @@ def verify_admin(x_admin_token: Optional[str] = Header(None)):
 
 @app.post("/api/license/activate")
 def api_activate_license(req: ActivateReq):
-    ok, msg, data = database.activate_license(req.key, req.hwid, req.device_name or "")
+    ok, msg, data = database.activate_license(req.key, req.hwid, req.device_name or "", req.app or "frok")
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {"ok": True, "message": msg, **data}
 
 @app.post("/api/license/verify")
 def api_verify_license(req: VerifyReq):
-    ok, msg, data = database.verify_license(req.key, req.hwid)
+    ok, msg, data = database.verify_license(req.key, req.hwid, req.app or "frok")
     if not ok:
         return JSONResponse(status_code=403, content={"ok": False, "error": msg})
     return {"ok": True, "message": msg, **data}
@@ -117,7 +125,10 @@ def api_admin_list_keys(auth: bool = Depends(verify_admin)):
 @app.post("/api/admin/keys/generate")
 def api_admin_generate_keys(req: GenerateKeysReq, auth: bool = Depends(verify_admin)):
     count = max(1, min(req.count, 50))
-    keys = database.generate_multiple_keys(count=count, days=req.days, notes=req.notes or "")
+    keys = database.generate_multiple_keys(
+        count=count, days=req.days, notes=req.notes or "",
+        prefix=req.app or "frok", platform=req.platform or "all"
+    )
     return {"ok": True, "keys": keys, "count": len(keys)}
 
 @app.post("/api/admin/keys/toggle")
@@ -131,6 +142,13 @@ def api_admin_toggle_key(req: KeyActionReq, auth: bool = Depends(verify_admin)):
 def api_admin_reset_hwid(req: KeyActionReq, auth: bool = Depends(verify_admin)):
     database.reset_key_hwid(req.id)
     return {"ok": True, "message": "تمت إزالة قفل الجهاز، يمكن للعميل تفعيله على جهاز جديد الآن"}
+
+@app.post("/api/admin/keys/platform")
+def api_admin_set_platform(req: PlatformReq, auth: bool = Depends(verify_admin)):
+    if req.platform not in ("all", "mobile", "pc"):
+        raise HTTPException(status_code=400, detail="platform must be all, mobile or pc")
+    database.set_key_platform(req.id, req.platform)
+    return {"ok": True, "message": "تم تحديث تصنيف الجهاز"}
 
 @app.post("/api/admin/keys/delete")
 def api_admin_delete_key(req: KeyActionReq, auth: bool = Depends(verify_admin)):

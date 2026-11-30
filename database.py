@@ -6,6 +6,7 @@ Also includes full Backup & Restore (JSON) functionality.
 """
 import sqlite3
 import os
+import re
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -30,6 +31,21 @@ def _load_env_files():
                 pass
 
 _load_env_files()
+
+# License authorities: keys are namespaced so FROK codes cannot open Fropaz and vice versa.
+KEY_PREFIXES = {"frok": "FROK", "fropaz": "FROPAZ"}
+
+def key_source(key_code: str) -> str:
+    return "fropaz" if str(key_code or "").upper().startswith("FROPAZ-") else "frok"
+
+def platform_of(entry: dict) -> str:
+    notes = str((entry or {}).get("notes") or "").upper()
+    device = str((entry or {}).get("device_name") or "")
+    if "[MOBILE]" in notes or re.search(r"android|iphone|ios|mobile", device, re.I):
+        return "mobile"
+    if "[PC]" in notes or re.search(r"windows|desktop|pc", device, re.I):
+        return "pc"
+    return "all"
 
 DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
@@ -159,25 +175,36 @@ def _random_code(length=4):
         chars = chars.replace(bad, "")
     return "".join(secrets.choice(chars) for _ in range(length))
 
-def generate_key(days: int = 30, notes: str = "") -> str:
+def generate_key(days: int = 30, notes: str = "", prefix: str = "FROK", platform: str = "all") -> str:
     part1 = _random_code(4)
     part2 = _random_code(4)
     tag = "LIFE" if days >= 9999 else f"{days}D"
-    key_code = f"FROK-2026-{part1}-{part2}-{tag}"
+    authority = KEY_PREFIXES.get(str(prefix or "frok").lower(), "FROK")
+    key_code = f"{authority}-2026-{part1}-{part2}-{tag}"
+    platform_tag = {"mobile": "[MOBILE]", "pc": "[PC]"}.get(str(platform or "all").lower(), "")
+    stored_notes = f"{platform_tag} {notes or ''}".strip()
     now = datetime.now().isoformat()
     with DB() as db:
         db.query("""
             INSERT INTO licenses (key_code, days, notes, is_active, is_used, created_at)
             VALUES (?, ?, ?, 1, 0, ?)
-        """, (key_code, days, notes, now))
+        """, (key_code, days, stored_notes, now))
     return key_code
 
-def generate_multiple_keys(count: int, days: int = 30, notes: str = "") -> list:
+def generate_multiple_keys(count: int, days: int = 30, notes: str = "", prefix: str = "FROK", platform: str = "all") -> list:
     keys = []
     for _ in range(count):
-        k = generate_key(days, notes)
-        keys.append(k)
+        keys.append(generate_key(days, notes, prefix=prefix, platform=platform))
     return keys
+
+def set_key_platform(key_id: int, platform: str) -> None:
+    tag = {"mobile": "[MOBILE]", "pc": "[PC]"}.get(str(platform or "all").lower(), "")
+    with DB() as db:
+        db.query("SELECT notes FROM licenses WHERE id = ?", (key_id,))
+        row = db.fetchone()
+        old = str((row or {}).get("notes") or "")
+        old = re.sub(r"^\[(?:MOBILE|PC)\]\s*", "", old, flags=re.I)
+        db.query("UPDATE licenses SET notes = ? WHERE id = ?", (f"{tag} {old}".strip(), key_id))
 
 def list_keys() -> list:
     with DB() as db:
@@ -186,6 +213,8 @@ def list_keys() -> list:
     now = datetime.now()
     results = []
     for d in rows:
+        d["source"] = key_source(d.get("key_code"))
+        d["platform"] = platform_of(d)
         if not d.get("is_active"):
             d["status"] = "banned"
             d["status_label"] = "معطل / محظور"
@@ -209,11 +238,15 @@ def list_keys() -> list:
         results.append(d)
     return results
 
-def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[bool, str, dict]:
+def activate_license(key_code: str, hwid: str, device_name: str = "", app: str = "frok") -> tuple[bool, str, dict]:
     key_code = (key_code or "").strip().upper()
     hwid = (hwid or "").strip()
     if not key_code:
         return False, "يرجى إدخال كود الترخيص", {}
+    expected = KEY_PREFIXES.get(str(app or "frok").lower(), "FROK")
+    if not key_code.startswith(expected + "-"):
+        other = "FROK" if expected == "FROPAZ" else "FROPAZ"
+        return False, f"هذا الكود خاص بتطبيق {other} ولا يعمل في {expected}", {}
     if not hwid:
         return False, "معرف الجهاز (HWID) مفقود", {}
 
@@ -258,9 +291,12 @@ def activate_license(key_code: str, hwid: str, device_name: str = "") -> tuple[b
             "days_left": days_left
         }
 
-def verify_license(key_code: str, hwid: str) -> tuple[bool, str, dict]:
+def verify_license(key_code: str, hwid: str, app: str = "frok") -> tuple[bool, str, dict]:
     key_code = (key_code or "").strip().upper()
     hwid = (hwid or "").strip()
+    expected = KEY_PREFIXES.get(str(app or "frok").lower(), "FROK")
+    if not key_code.startswith(expected + "-"):
+        return False, f"الكود لا يخص هذا التطبيق ({expected})", {}
     with DB() as db:
         db.query("SELECT * FROM licenses WHERE key_code = ?", (key_code,))
         lic = db.fetchone()
@@ -313,11 +349,23 @@ def get_stats() -> dict:
         r_banned = db.fetchone()
         banned = list(r_banned.values())[0] if r_banned else 0
 
+        db.query("SELECT key_code, notes FROM licenses")
+        all_rows = db.fetchall()
+
+    frok_count = sum(1 for r in all_rows if key_source(r.get("key_code")) == "frok")
+    fropaz_count = sum(1 for r in all_rows if key_source(r.get("key_code")) == "fropaz")
+    mobile_count = sum(1 for r in all_rows if platform_of(r) == "mobile")
+    pc_count = sum(1 for r in all_rows if platform_of(r) == "pc")
+
     return {
         "total": total,
         "active": active_used,
         "ready": ready,
         "banned": banned,
+        "frok": frok_count,
+        "fropaz": fropaz_count,
+        "mobile": mobile_count,
+        "pc": pc_count,
         "is_postgres": is_postgres()
     }
 

@@ -355,6 +355,52 @@ tr:hover td {
   margin-top: 10px;
   display: none;
 }
+/* --- polish: sections, filters, authority badges --- */
+.section-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.section-tabs button, .filter-btn {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+  transition: .18s;
+}
+.section-tabs button:hover, .filter-btn:hover { color: #fff; border-color: rgba(37,244,238,.35); }
+.section-tabs button.on, .filter-btn.on {
+  background: rgba(37,244,238,.14);
+  color: var(--cyan);
+  border-color: rgba(37,244,238,.45);
+}
+.filter-bar {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,.02);
+  border: 1px solid var(--line);
+}
+.filter-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.filter-label { font-size: 11px; color: var(--muted); font-weight: 800; margin-left: 4px; }
+.badge-fropaz { background: rgba(188,255,59,.13); color: #bcff3b; }
+.badge-frok { background: rgba(37,244,238,.12); color: var(--cyan); }
+.badge-mobile { background: rgba(139,92,246,.15); color: #c4b5fd; }
+.badge-pc { background: rgba(59,130,246,.15); color: #93c5fd; }
+.badge-all { background: rgba(255,255,255,.07); color: var(--muted); }
+.badge-advertiser { background: rgba(245,158,11,.14); color: #fbbf24; }
+.stat-card { transition: transform .18s, border-color .18s; }
+.stat-card:hover { transform: translateY(-2px); border-color: rgba(37,244,238,.25); }
+#searchKeys { flex: 1 1 220px; min-width: 180px; }
 </style>
 </head>
 <body>
@@ -408,6 +454,14 @@ tr:hover td {
     <div class="stat-card stat-banned">
       <div class="stat-lbl">المعطلة / المحظورة</div>
       <div class="stat-val" id="statBanned" style="color:var(--red);">0</div>
+    </div>
+    <div class="stat-card" style="border-color:rgba(188,255,59,.2);">
+      <div class="stat-lbl">أكواد Fropaz (جهة منفصلة)</div>
+      <div class="stat-val" id="statFropaz" style="color:#bcff3b;">0</div>
+    </div>
+    <div class="stat-card" style="border-color:rgba(139,92,246,.2);">
+      <div class="stat-lbl">جوال / كمبيوتر</div>
+      <div class="stat-val" id="statDevices" style="font-size:20px;"><span id="statMobile" style="color:#c4b5fd;">0</span> / <span id="statPc" style="color:#93c5fd;">0</span></div>
     </div>
   </div>
 
@@ -467,6 +521,28 @@ tr:hover td {
         </select>
       </div>
       <div class="field">
+        <label>جهة الأكواد</label>
+        <select id="genApp">
+          <option value="frok" selected>FROK — لا تفتح Fropaz</option>
+          <option value="fropaz">FROPAZ — لا تفتح Frok</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>نوع الجهاز</label>
+        <select id="genPlatform">
+          <option value="all" selected>الكل</option>
+          <option value="mobile">جوال فقط</option>
+          <option value="pc">كمبيوتر فقط</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>نوع العميل</label>
+        <select id="genCustomer">
+          <option value="buyer" selected>مشترٍ</option>
+          <option value="advertiser">معلن</option>
+        </select>
+      </div>
+      <div class="field">
         <label>ملاحظة / اسم العميل (اختياري)</label>
         <input type="text" id="genNotes" placeholder="مثال: @user_tiktok">
       </div>
@@ -484,13 +560,34 @@ tr:hover td {
   <div class="card">
     <div class="card-head">
       <div class="card-title">قائمة التراخيص الصادرة</div>
-      <input type="text" id="searchKeys" oninput="filterTable()" placeholder="بحث عن كود أو عميل..." style="background:#090b10; border:1px solid var(--line); padding:6px 14px; border-radius:6px; color:#fff; font-size:12px; width:220px;">
+      <input type="text" id="searchKeys" oninput="applyFilters()" placeholder="بحث عن كود أو عميل..." style="background:#090b10; border:1px solid var(--line); padding:6px 14px; border-radius:6px; color:#fff; font-size:12px; width:220px;">
+    </div>
+    <div class="section-tabs" id="sectionTabs">
+      <button type="button" class="on" data-section="all" onclick="setSection('all')">كل التراخيص</button>
+      <button type="button" data-section="buyer" onclick="setSection('buyer')">المشترين</button>
+      <button type="button" data-section="advertiser" onclick="setSection('advertiser')">المعلنين</button>
+    </div>
+    <div class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">الجهاز:</span>
+        <button type="button" class="filter-btn on" data-filter="all" onclick="setPlatformFilter('all')">الكل</button>
+        <button type="button" class="filter-btn" data-filter="mobile" onclick="setPlatformFilter('mobile')">جوال فقط</button>
+        <button type="button" class="filter-btn" data-filter="pc" onclick="setPlatformFilter('pc')">كمبيوتر فقط</button>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">الجهة:</span>
+        <button type="button" class="filter-btn on" data-source="all" onclick="setSourceFilter('all')">الكل</button>
+        <button type="button" class="filter-btn" data-source="frok" onclick="setSourceFilter('frok')">FROK</button>
+        <button type="button" class="filter-btn" data-source="fropaz" onclick="setSourceFilter('fropaz')">FROPAZ</button>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>كود الترخيص</th>
+            <th>الجهة</th>
+            <th>الجهاز</th>
             <th>الحالة</th>
             <th>المدة</th>
             <th>العميل / ملاحظات</th>
@@ -501,7 +598,7 @@ tr:hover td {
           </tr>
         </thead>
         <tbody id="keysTableBody">
-          <tr><td colspan="8" style="text-align:center; color:var(--muted); padding:30px;">جاري تحميل البيانات...</td></tr>
+          <tr><td colspan="10" style="text-align:center; color:var(--muted); padding:30px;">جاري تحميل البيانات...</td></tr>
         </tbody>
       </table>
     </div>
@@ -512,6 +609,9 @@ tr:hover td {
 <script>
 let adminToken = localStorage.getItem("frok_admin_token") || "";
 let allKeys = [];
+let activeSection = "all";       // all | buyer | advertiser
+let platformFilter = "all";      // all | mobile | pc
+let sourceFilter = "all";        // all | frok | fropaz
 
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -564,6 +664,9 @@ async function loadStats() {
     document.getElementById("statActive").textContent = res.stats.active;
     document.getElementById("statReady").textContent = res.stats.ready;
     document.getElementById("statBanned").textContent = res.stats.banned;
+    if (document.getElementById("statFropaz")) document.getElementById("statFropaz").textContent = res.stats.fropaz || 0;
+    if (document.getElementById("statMobile")) document.getElementById("statMobile").textContent = res.stats.mobile || 0;
+    if (document.getElementById("statPc")) document.getElementById("statPc").textContent = res.stats.pc || 0;
 
     const dbBadge = document.getElementById("dbModeBadge");
     if (dbBadge) {
@@ -676,7 +779,7 @@ async function saveUpdateConfig() {
 function renderKeysTable(keys) {
   const tbody = document.getElementById("keysTableBody");
   if (!keys.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:30px;">لا توجد أكواد بعد. قم بتوليد كود من الأعلى.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:var(--muted); padding:30px;">لا توجد أكواد مطابقة. غيّر الفلاتر أو قم بتوليد كود من الأعلى.</td></tr>';
     return;
   }
 
@@ -686,10 +789,14 @@ function renderKeysTable(keys) {
     else if (k.status === "expired") badgeClass = "badge-expired";
     else if (k.status === "banned") badgeClass = "badge-banned";
 
+    const source = k.source || (String(k.key_code || "").startsWith("FROPAZ-") ? "fropaz" : "frok");
+    const platform = k.platform || "all";
+    const customer = /\[ADVERTISER\]/i.test(k.notes || "") ? "advertiser" : "buyer";
     const daysTxt = k.days >= 9999 ? "مدى الحياة" : `${k.days} يوم`;
     const hwidTxt = k.hwid ? `<span style="font-family:var(--mono); color:#8b96a5;" title="${k.hwid}">${k.hwid.substring(0, 10)}...</span>` : '<span style="color:var(--muted);">غير مقترن</span>';
     const expTxt = k.expires_at ? k.expires_at.split("T")[0] : "-";
     const createdTxt = k.created_at ? k.created_at.split("T")[0] : "-";
+    const notesTxt = (k.notes || "-").replace(/\[(MOBILE|PC|BUYER|ADVERTISER)\]/gi, "").trim() || "-";
 
     const toggleTxt = k.is_active ? "حظر / تعطيل" : "تفعيل الترخيص";
     const toggleColor = k.is_active ? "color:var(--red);" : "color:var(--green);";
@@ -697,15 +804,20 @@ function renderKeysTable(keys) {
     return `
       <tr>
         <td class="key-code">${k.key_code}</td>
+        <td><span class="badge badge-${source}">${source === "fropaz" ? "FROPAZ" : "FROK"}</span></td>
+        <td><span class="badge badge-${platform}">${platform === "mobile" ? "جوال" : platform === "pc" ? "كمبيوتر" : "الكل"}</span></td>
         <td><span class="badge ${badgeClass}">${k.status_label}</span></td>
         <td>${daysTxt}</td>
-        <td>${k.notes || "-"}</td>
+        <td>${customer === "advertiser" ? '<span class="badge badge-advertiser">معلن</span> ' : ""}${notesTxt}</td>
         <td>${hwidTxt}</td>
         <td>${createdTxt}</td>
         <td>${expTxt}</td>
         <td>
           <button class="btn-action" style="${toggleColor}" onclick="toggleKey(${k.id}, ${k.is_active ? 0 : 1})">${toggleTxt}</button>
-          <button class="btn-action" onclick="resetHwid(${k.id})" title="فك قفل الجهاز ليتمكن من تفعيله على كمبيوتر آخر">فك الجهاز</button>
+          <button class="btn-action" onclick="resetHwid(${k.id})" title="فك قفل الجهاز">فك الجهاز</button>
+          <button class="btn-action" onclick="setKeyPlatform(${k.id}, 'mobile')" title="تصنيف كجوال">جوال</button>
+          <button class="btn-action" onclick="setKeyPlatform(${k.id}, 'pc')" title="تصنيف ككمبيوتر">PC</button>
+          <button class="btn-action" onclick="setKeyPlatform(${k.id}, 'all')" title="إظهار للكل">الكل</button>
           <button class="btn-action btn-action-del" onclick="deleteKey(${k.id})">حذف</button>
         </td>
       </tr>
@@ -713,29 +825,74 @@ function renderKeysTable(keys) {
   }).join("");
 }
 
-function filterTable() {
-  const q = document.getElementById("searchKeys").value.toLowerCase().trim();
-  if (!q) {
-    renderKeysTable(allKeys);
-    return;
-  }
-  const filtered = allKeys.filter(k => 
-    k.key_code.toLowerCase().includes(q) || 
-    (k.notes && k.notes.toLowerCase().includes(q)) ||
-    (k.hwid && k.hwid.toLowerCase().includes(q))
-  );
+function setButtonGroup(selector, attr, value) {
+  document.querySelectorAll(selector).forEach(b => b.classList.toggle("on", b.getAttribute(attr) === value));
+}
+
+function setSection(value) {
+  activeSection = value;
+  setButtonGroup("#sectionTabs button", "data-section", value);
+  applyFilters();
+}
+
+function setPlatformFilter(value) {
+  platformFilter = value;
+  setButtonGroup(".filter-btn[data-filter]", "data-filter", value);
+  applyFilters();
+}
+
+function setSourceFilter(value) {
+  sourceFilter = value;
+  setButtonGroup(".filter-btn[data-source]", "data-source", value);
+  applyFilters();
+}
+
+function applyFilters() {
+  const q = (document.getElementById("searchKeys").value || "").toLowerCase().trim();
+  const filtered = allKeys.filter(k => {
+    const notes = k.notes || "";
+    const customer = /\[ADVERTISER\]/i.test(notes) ? "advertiser" : "buyer";
+    const platform = k.platform || "all";
+    const source = k.source || (String(k.key_code || "").startsWith("FROPAZ-") ? "fropaz" : "frok");
+    if (activeSection !== "all" && customer !== activeSection) return false;
+    if (platformFilter !== "all" && platform !== platformFilter && platform !== "all") return false;
+    if (sourceFilter !== "all" && source !== sourceFilter) return false;
+    if (q) {
+      const hay = `${k.key_code} ${notes} ${k.hwid || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
   renderKeysTable(filtered);
+}
+
+function filterTable() { applyFilters(); }
+
+async function setKeyPlatform(id, platform) {
+  try {
+    await api("/api/admin/keys/platform", {
+      method: "POST",
+      body: JSON.stringify({ id, platform })
+    });
+    await loadKeys();
+  } catch (e) {
+    alert("خطأ: " + e.message);
+  }
 }
 
 async function generateKeys() {
   const days = parseInt(document.getElementById("genDays").value);
   const count = parseInt(document.getElementById("genCount").value);
   const notes = document.getElementById("genNotes").value.trim();
+  const app = document.getElementById("genApp").value;
+  const platform = document.getElementById("genPlatform").value;
+  const customer = document.getElementById("genCustomer").value;
+  const taggedNotes = `[${customer.toUpperCase()}] ${notes}`.trim();
 
   try {
     const res = await api("/api/admin/keys/generate", {
       method: "POST",
-      body: JSON.stringify({ days, count, notes })
+      body: JSON.stringify({ days, count, notes: taggedNotes, app, platform })
     });
     
     const box = document.getElementById("generatedBox");
